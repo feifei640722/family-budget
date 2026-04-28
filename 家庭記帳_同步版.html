@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
+<title>家庭記帳 💑</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet"/>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+  body{background:#080B14;color:#E2E8F0;font-family:'Noto Sans TC','PingFang TC',sans-serif;}
+  input[type=date]::-webkit-calendar-picker-indicator{filter:invert(0.5);}
+  select option{background:#0D1526;}
+  ::-webkit-scrollbar{display:none;}
+  .filter-row{display:flex;gap:6px;overflow-x:auto;padding-bottom:10px;margin-bottom:12px;scrollbar-width:none;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+  .spin{animation:spin 1s linear infinite;}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);}}
+  .fade-in{animation:fadeIn .25s ease;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.4;}}
+  .pulse{animation:pulse 1.5s ease infinite;}
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<!-- Firebase -->
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import {
+  getFirestore, collection, doc,
+  onSnapshot, setDoc, deleteDoc, getDocs
+} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAcfaacD85vlnM1PGRKLNasRxAKeMIXsv0",
+  authDomain: "family-accounts-aa5ce.firebaseapp.com",
+  projectId: "family-accounts-aa5ce",
+  storageBucket: "family-accounts-aa5ce.firebasestorage.app",
+  messagingSenderId: "927454287469",
+  appId: "1:927454287469:web:5e364d7c984f02d0709164"
+};
+
+const app = initializeApp(firebaseConfig);
+const db  = getFirestore(app);
+
+// Expose DB helpers to React app
+window._db = {
+  db,
+  // collections
+  recordsCol: () => collection(db, "records"),
+  cardsCol:   () => collection(db, "cards"),
+  usersCol:   () => collection(db, "users"),
+  // write
+  upsertRecord: (r)  => setDoc(doc(db,"records", String(r.id)), r),
+  upsertCard:   (c)  => setDoc(doc(db,"cards",   String(c.id)), c),
+  upsertUser:   (u)  => setDoc(doc(db,"users",   String(u.id)), u),
+  deleteRecord: (id) => deleteDoc(doc(db,"records", String(id))),
+  deleteCard:   (id) => deleteDoc(doc(db,"cards",   String(id))),
+  // listen
+  onRecords: (cb) => onSnapshot(collection(db,"records"), snap => cb(snap.docs.map(d=>d.data()))),
+  onCards:   (cb) => onSnapshot(collection(db,"cards"),   snap => cb(snap.docs.map(d=>d.data()))),
+  onUsers:   (cb) => onSnapshot(collection(db,"users"),   snap => cb(snap.docs.map(d=>d.data()))),
+};
+window._dbReady = true;
+window.dispatchEvent(new Event("dbReady"));
+</script>
+
+<!-- React -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<script type="text/babel">
+const { useState, useEffect, useMemo, useCallback, useRef } = React;
+
+const CORRECT_PW = "520722";
+
+function LockScreen({ onUnlock }) {
+  const [pw, setPw] = useState("");
+  const [shake, setShake] = useState(false);
+  const [dots, setDots] = useState([]);
+
+  function press(v) {
+    if (dots.length >= 6) return;
+    const next = [...dots, v];
+    setDots(next);
+    if (next.length === 6) {
+      setTimeout(() => {
+        if (next.join("") === CORRECT_PW) {
+          sessionStorage.setItem("ct_auth","1");
+          onUnlock();
+        } else {
+          setShake(true);
+          setTimeout(() => { setShake(false); setDots([]); }, 600);
+        }
+      }, 150);
+    }
+  }
+  function del() { setDots(d => d.slice(0,-1)); }
+
+  const keys = ["1","2","3","4","5","6","7","8","9","","0","⌫"];
+  return (
+    <div style={{minHeight:"100vh",background:"#080B14",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:"32px",padding:"20px"}}>
+      <div style={{textAlign:"center"}}>
+        <div style={{fontSize:"48px",marginBottom:"12px"}}>💑</div>
+        <div style={{fontSize:"22px",fontWeight:"800",color:"#fff",marginBottom:"4px"}}>家庭記帳</div>
+        <div style={{fontSize:"13px",color:"#475569"}}>請輸入密碼</div>
+      </div>
+      {/* Dots */}
+      <div style={{display:"flex",gap:"16px"}} className={shake?"spin":""}>
+        {[0,1,2,3,4,5].map(i=>(
+          <div key={i} style={{width:"14px",height:"14px",borderRadius:"50%",background:dots[i]!=null?"#60A5FA":"#1E293B",border:"2px solid",borderColor:dots[i]!=null?"#60A5FA":"#334155",transition:"background .15s"}}/>
+        ))}
+      </div>
+      {/* Keypad */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(3,72px)",gap:"14px"}}>
+        {keys.map((k,i)=>(
+          <button key={i} onClick={()=>{ if(k==="⌫") del(); else if(k) press(k); }}
+            style={{height:"72px",borderRadius:"50%",background:k?"#0F1623":"transparent",border:k?"1px solid #1E293B":"none",color:"#E2E8F0",fontSize:k==="⌫"?"20px":"24px",fontWeight:"700",cursor:k?"pointer":"default",transition:"background .1s"}}
+            onMouseDown={e=>e.currentTarget.style.background=k?"#1E293B":"transparent"}
+            onMouseUp={e=>e.currentTarget.style.background=k?"#0F1623":"transparent"}
+          >{k}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ── Constants ──────────────────────────────────────────────────────────────────
+const DEFAULT_USERS = [
+  { id:"A", name:"我",   color:"#60A5FA", avatar:"🧑" },
+  { id:"B", name:"另一半", color:"#F472B6", avatar:"👩" },
+];
+const CATEGORIES = [
+  { id:"food",          label:"餐飲", icon:"🍜", color:"#FF6B6B" },
+  { id:"transport",     label:"交通", icon:"🚇", color:"#4ECDC4" },
+  { id:"shopping",      label:"購物", icon:"🛍️", color:"#FFE66D" },
+  { id:"entertainment", label:"娛樂", icon:"🎬", color:"#A78BFA" },
+  { id:"health",        label:"醫療", icon:"💊", color:"#6BCB77" },
+  { id:"housing",       label:"住房", icon:"🏠", color:"#F4A261" },
+  { id:"utilities",     label:"水電", icon:"💡", color:"#94D2BD" },
+  { id:"other",         label:"其他", icon:"📦", color:"#94A3B8" },
+];
+const DEFAULT_CARDS = [
+  { id:"c1", name:"國泰 CUBE", last4:"1234", cashback:3.0, points:1, billingDay:25, carrier:"手機載具 /ABC-1234", color:"#1E40AF" },
+  { id:"c2", name:"玉山 Pi",   last4:"5678", cashback:2.5, points:2, billingDay:15, carrier:"",                   color:"#065F46" },
+];
+const DEFAULT_RECORDS = [
+  { id:"r1", desc:"家樂福採買", amount:1250,  cat:"shopping", date:"2026-04-20", type:"expense", userId:"A", cardId:"c1", invoiceCarrier:true  },
+  { id:"r2", desc:"四月房租",   amount:18000, cat:"housing",  date:"2026-04-01", type:"expense", userId:"A", cardId:null, invoiceCarrier:false },
+  { id:"r3", desc:"薪水",       amount:52000, cat:"other",    date:"2026-04-05", type:"income",  userId:"A", cardId:null, invoiceCarrier:false },
+  { id:"r4", desc:"下午茶",     amount:320,   cat:"food",     date:"2026-04-21", type:"expense", userId:"B", cardId:"c2", invoiceCarrier:true  },
+  { id:"r5", desc:"薪水",       amount:45000, cat:"other",    date:"2026-04-05", type:"income",  userId:"B", cardId:null, invoiceCarrier:false },
+];
+const CARD_COLORS = ["#1E40AF","#065F46","#7C2D12","#4C1D95","#881337","#164E63"];
+const TABS     = ["總覽","明細","信用卡","設定"];
+const NAV_ICONS= ["📊","📋","💳","⚙️"];
+
+function fmt(n){ return Number(n).toLocaleString("zh-TW"); }
+function todayStr(){ return new Date().toISOString().slice(0,10); }
+function uid(){ return "r"+Date.now()+Math.random().toString(36).slice(2,6); }
+
+// ── Style helpers ──────────────────────────────────────────────────────────────
+const C = {
+  app:{ minHeight:"100vh", background:"#080B14", color:"#E2E8F0", fontFamily:"'Noto Sans TC','PingFang TC',sans-serif", paddingBottom:"90px" },
+  header:{ padding:"28px 20px 0", background:"linear-gradient(180deg,#0D1526 0%,#080B14 100%)" },
+  headerTop:{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:"20px" },
+  appSub:{ fontSize:"11px", color:"#475569", letterSpacing:"3px", textTransform:"uppercase" },
+  appTitle:{ fontSize:"22px", fontWeight:"800", color:"#fff", letterSpacing:"-0.5px" },
+  balBlock:{ textAlign:"center", padding:"10px 0 24px" },
+  balLabel:{ fontSize:"11px", letterSpacing:"3px", color:"#475569", textTransform:"uppercase", marginBottom:"4px" },
+  miniCards:{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:"10px", padding:"0 0 20px" },
+  miniLabel:{ fontSize:"10px", letterSpacing:"2px", color:"#94A3B8", textTransform:"uppercase", marginBottom:"4px" },
+  miniAmt:{ fontSize:"18px", fontWeight:"800" },
+  tabBar:{ display:"flex", borderBottom:"1px solid #1E293B", background:"#080B14", position:"sticky", top:0, zIndex:50 },
+  section:{ padding:"16px 16px 0" },
+  secTitle:{ fontSize:"11px", letterSpacing:"3px", color:"#475569", textTransform:"uppercase", marginBottom:"12px" },
+  userRow:{ display:"flex", gap:"10px", marginBottom:"16px" },
+  progressBar:{ height:"6px", background:"#1E293B", borderRadius:"99px", overflow:"hidden", marginTop:"6px" },
+  recordItem:{ background:"#0F1623", borderRadius:"14px", padding:"13px 14px", marginBottom:"8px", display:"flex", alignItems:"center", gap:"11px", border:"1px solid #1E293B" },
+  recDescText:{ fontSize:"14px", fontWeight:"600", color:"#E2E8F0", marginBottom:"3px" },
+  recMeta:{ fontSize:"11px", color:"#475569", display:"flex", gap:"6px", alignItems:"center", flexWrap:"wrap" },
+  dividerDate:{ fontSize:"10px", letterSpacing:"2px", color:"#334155", textAlign:"center", margin:"6px 0 10px", textTransform:"uppercase" },
+  cardItem:{ background:"#0F1623", borderRadius:"16px", padding:"18px", marginBottom:"12px", border:"1px solid #1E293B", overflow:"hidden", position:"relative" },
+  cardStats:{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:"8px" },
+  cardStatBox:{ background:"#080B14", borderRadius:"10px", padding:"10px" },
+  cardStatLabel:{ fontSize:"9px", letterSpacing:"2px", color:"#475569", textTransform:"uppercase", marginBottom:"4px" },
+  billingAlert:{ background:"#451A03", border:"1px solid #92400E", borderRadius:"12px", padding:"12px 14px", marginBottom:"12px", display:"flex", alignItems:"center", gap:"10px" },
+  fab:{ position:"fixed", bottom:"76px", right:"20px", width:"52px", height:"52px", borderRadius:"50%", background:"linear-gradient(135deg,#3B82F6,#6366F1)", border:"none", color:"#fff", fontSize:"28px", cursor:"pointer", boxShadow:"0 8px 24px #3B82F655", zIndex:90, display:"flex", alignItems:"center", justifyContent:"center" },
+  bottomNav:{ position:"fixed", bottom:0, left:0, right:0, background:"#0D1526", borderTop:"1px solid #1E293B", display:"flex", zIndex:80 },
+  overlay:{ position:"fixed", inset:0, background:"#000000CC", zIndex:200, display:"flex", alignItems:"flex-end", justifyContent:"center" },
+  modal:{ background:"#0D1526", borderRadius:"24px 24px 0 0", padding:"24px 20px 40px", width:"100%", maxWidth:"520px", maxHeight:"92vh", overflowY:"auto" },
+  modalTitle:{ fontSize:"18px", fontWeight:"800", marginBottom:"20px", color:"#fff" },
+  label:{ fontSize:"11px", color:"#64748B", letterSpacing:"1px", marginBottom:"6px", display:"block", textTransform:"uppercase" },
+  input:{ width:"100%", background:"#080B14", border:"1px solid #1E293B", borderRadius:"12px", padding:"12px 14px", color:"#E2E8F0", fontSize:"15px", marginBottom:"14px", outline:"none", boxSizing:"border-box" },
+  typeToggle:{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:"8px", marginBottom:"14px" },
+  catGrid:{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:"8px", marginBottom:"14px" },
+  submitBtn:{ width:"100%", padding:"14px", borderRadius:"14px", background:"linear-gradient(135deg,#3B82F6,#6366F1)", border:"none", color:"#fff", fontSize:"16px", fontWeight:"700", cursor:"pointer", marginTop:"4px" },
+  deleteBtn:{ width:"100%", padding:"12px", borderRadius:"14px", background:"transparent", border:"1px solid #374151", color:"#94A3B8", fontSize:"14px", fontWeight:"600", cursor:"pointer", marginTop:"8px" },
+  toggle:{ display:"flex", alignItems:"center", gap:"10px", marginBottom:"14px" },
+  addCardBtn:{ width:"100%", padding:"14px", borderRadius:"14px", background:"transparent", border:"1px dashed #1E293B", color:"#475569", fontSize:"14px", cursor:"pointer", marginTop:"4px" },
+  colorRow:{ display:"flex", gap:"8px", marginBottom:"14px" },
+  emptyState:{ textAlign:"center", padding:"40px 20px", color:"#475569", fontSize:"14px" },
+  iconBtnRow:{ display:"flex", gap:"4px" },
+  syncDot:{ width:"8px", height:"8px", borderRadius:"50%", flexShrink:0 },
+};
+const chip    = (a,c)  => ({ padding:"5px 12px", borderRadius:"99px", fontSize:"11px", border:`1px solid ${a?c:"#1E293B"}`, background:a?c+"22":"transparent", color:a?c:"#64748B", cursor:"pointer", transition:"all .15s", whiteSpace:"nowrap" });
+const tabBtn  = (a)    => ({ flex:1, padding:"12px 4px", fontSize:"12px", fontWeight:a?"700":"400", color:a?"#60A5FA":"#475569", background:"none", border:"none", borderBottom:a?"2px solid #60A5FA":"2px solid transparent", cursor:"pointer", transition:"all .2s" });
+const navBtn  = (a)    => ({ flex:1, padding:"12px 4px 16px", background:"none", border:"none", color:a?"#60A5FA":"#475569", fontSize:"11px", cursor:"pointer", display:"flex", flexDirection:"column", alignItems:"center", gap:"3px" });
+const typeBtn = (a,inc)=> ({ padding:"10px", borderRadius:"10px", border:"none", cursor:"pointer", fontWeight:"700", fontSize:"14px", background:a?(inc?"#34D39933":"#F8717133"):"#0F1623", color:a?(inc?"#34D399":"#F87171"):"#64748B", transition:"all .15s" });
+const catBtn  = (a,c)  => ({ padding:"10px 4px", borderRadius:"10px", border:`1px solid ${a?c:"transparent"}`, background:a?c+"22":"#0F1623", cursor:"pointer", fontSize:"11px", color:a?c:"#64748B", textAlign:"center", transition:"all .15s" });
+const badge   = (c)    => ({ background:c+"22", color:c, fontSize:"10px", padding:"2px 7px", borderRadius:"99px", border:`1px solid ${c}33` });
+const userCard= (u)    => ({ flex:1, background:"#0F1623", borderRadius:"14px", padding:"14px", border:`1px solid ${u.color}22` });
+const miniCard= (g)    => ({ background:g, borderRadius:"14px", padding:"14px", border:"1px solid #ffffff08" });
+const recIcon = (c)    => ({ width:"36px", height:"36px", borderRadius:"10px", background:c+"22", display:"flex", alignItems:"center", justifyContent:"center", fontSize:"18px", flexShrink:0 });
+const recAmt  = (t)    => ({ fontWeight:"800", fontSize:"15px", color:t==="income"?"#34D399":"#F87171", whiteSpace:"nowrap" });
+const iconBtn = (c)    => ({ background:"transparent", border:"none", color:c, cursor:"pointer", fontSize:"15px", padding:"4px 6px" });
+const toggleSw= (on)   => ({ width:"44px", height:"24px", borderRadius:"99px", background:on?"#3B82F6":"#1E293B", position:"relative", cursor:"pointer", transition:"background .2s", flexShrink:0 });
+const toggleDt= (on)   => ({ width:"18px", height:"18px", borderRadius:"50%", background:"#fff", position:"absolute", top:"3px", left:on?"23px":"3px", transition:"left .2s" });
+const colorDot= (c,s)  => ({ width:"28px", height:"28px", borderRadius:"50%", background:c, cursor:"pointer", border:s?"3px solid #fff":"3px solid transparent", transition:"border .15s" });
+const progFill= (p,c)  => ({ height:"100%", width:`${Math.min(p,100)}%`, background:c, borderRadius:"99px", transition:"width .5s" });
+
+// ── App ────────────────────────────────────────────────────────────────────────
+function App() {
+  const [authed, setAuthed] = useState(sessionStorage.getItem("ct_auth")==="1");
+  if (!authed) return <LockScreen onUnlock={()=>setAuthed(true)}/>;
+
+  const [dbReady,  setDbReady]  = useState(window._dbReady||false);
+  const [syncing,  setSyncing]  = useState(false);
+  const [online,   setOnline]   = useState(navigator.onLine);
+
+  const [records,  setRecords]  = useState([]);
+  const [cards,    setCards]    = useState([]);
+  const [users,    setUsers]    = useState(DEFAULT_USERS);
+
+
+  const [tab,           setTab]           = useState(0);
+  const [showForm,      setShowForm]      = useState(false);
+  const [editRec,       setEditRec]       = useState(null);
+  const [showCardForm,  setShowCardForm]  = useState(false);
+  const [editCard,      setEditCard]      = useState(null);
+  const [filterUser,    setFilterUser]    = useState("all");
+  const [filterCat,     setFilterCat]    = useState("all");
+  const [showBilling,   setShowBilling]   = useState(true);
+
+  // Wait for Firebase module to load
+  useEffect(()=>{
+    if(window._dbReady){ setDbReady(true); return; }
+    const h = ()=>setDbReady(true);
+    window.addEventListener("dbReady",h);
+    return ()=>window.removeEventListener("dbReady",h);
+  },[]);
+
+  // Subscribe to Firestore
+  useEffect(()=>{
+    if(!dbReady) return;
+    const DB = window._db;
+    const unsubs = [];
+
+    // Records
+    unsubs.push(DB.onRecords(docs=>{
+      setRecords(docs.sort((a,b)=>b.date.localeCompare(a.date)));
+    }));
+
+    // Cards
+    unsubs.push(DB.onCards(docs=>{
+      if(docs.length>0) setCards(docs);
+    }));
+
+    // Users
+    unsubs.push(DB.onUsers(docs=>{
+      if(docs.length>0) setUsers(docs.sort((a,b)=>a.id.localeCompare(b.id)));
+    }));
+
+    // Online status
+    const onOn  = ()=>setOnline(true);
+    const onOff = ()=>setOnline(false);
+    window.addEventListener("online",  onOn);
+    window.addEventListener("offline", onOff);
+
+    return ()=>{
+      unsubs.forEach(u=>u());
+      window.removeEventListener("online",  onOn);
+      window.removeEventListener("offline", onOff);
+    };
+  },[dbReady]);
+
+  // ── CRUD with Firestore ──────────────────────────────────────────────────────
+  async function saveRecord(data){
+    setSyncing(true);
+    try{
+      const r = data.id ? data : {...data, id:uid()};
+      await window._db.upsertRecord(r);
+    }finally{ setSyncing(false); }
+    setShowForm(false); setEditRec(null);
+  }
+  async function deleteRecord(id){
+    setSyncing(true);
+    try{ await window._db.deleteRecord(id); }
+    finally{ setSyncing(false); }
+  }
+  async function saveCard(data){
+    setSyncing(true);
+    try{
+      const c = (data.id && cards.find(x=>x.id===data.id)) ? data : {...data, id:"c"+Date.now()};
+      await window._db.upsertCard(c);
+    }finally{ setSyncing(false); }
+    setShowCardForm(false); setEditCard(null);
+  }
+  async function deleteCard(id){
+    setSyncing(true);
+    try{
+      await window._db.deleteCard(id);
+      // Remove cardId from related records
+      const related = records.filter(r=>r.cardId===id);
+      for(const r of related) await window._db.upsertRecord({...r,cardId:null});
+    }finally{ setSyncing(false); }
+    setShowCardForm(false); setEditCard(null);
+  }
+  async function saveUsers(newUsers){
+    setSyncing(true);
+    try{ for(const u of newUsers) await window._db.upsertUser(u); }
+    finally{ setSyncing(false); }
+  }
+
+  // ── Derived ──────────────────────────────────────────────────────────────────
+  const totalIncome  = records.filter(r=>r.type==="income") .reduce((s,r)=>s+Number(r.amount),0);
+  const totalExpense = records.filter(r=>r.type==="expense").reduce((s,r)=>s+Number(r.amount),0);
+  const balance = totalIncome - totalExpense;
+
+  const filtered = useMemo(()=> [...records]
+    .filter(r=>filterUser==="all"||r.userId===filterUser)
+    .filter(r=>filterCat==="all"||r.cat===filterCat)
+    .sort((a,b)=>b.date.localeCompare(a.date)),
+  [records,filterUser,filterCat]);
+
+  const userStats = useMemo(()=> users.map(u=>({
+    ...u,
+    income:  records.filter(r=>r.userId===u.id&&r.type==="income") .reduce((s,r)=>s+Number(r.amount),0),
+    expense: records.filter(r=>r.userId===u.id&&r.type==="expense").reduce((s,r)=>s+Number(r.amount),0),
+  })),[records,users]);
+
+  const cardStats = useMemo(()=> cards.map(c=>{
+    const spent = records.filter(r=>r.cardId===c.id&&r.type==="expense").reduce((s,r)=>s+Number(r.amount),0);
+    return { ...c, spent, cashbackAmt:(spent*Number(c.cashback))/100, pointsEarned:Math.floor(spent/30)*Number(c.points) };
+  }),[records,cards]);
+
+  const billingAlerts = useMemo(()=>{
+    const now=new Date();
+    return cards.map(c=>{
+      const next=new Date(now.getFullYear(),now.getMonth(),c.billingDay);
+      if(next<now) next.setMonth(next.getMonth()+1);
+      return{...c,daysLeft:Math.ceil((next-now)/86400000)};
+    }).filter(c=>c.daysLeft<=7);
+  },[cards]);
+
+  const getCat  = id => CATEGORIES.find(c=>c.id===id)||CATEGORIES[7];
+  const getCard = id => cards.find(c=>c.id===id);
+  const getUser = id => users.find(u=>u.id===id)||users[0];
+
+  // ── Loading screen ────────────────────────────────────────────────────────────
+  if(!dbReady){
+    return (
+      <div style={{minHeight:"100vh",background:"#080B14",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:"16px"}}>
+        <div style={{fontSize:"40px"}}>💑</div>
+        <div style={{fontSize:"16px",color:"#475569"}}>連線中…</div>
+        <div style={{width:"32px",height:"32px",border:"3px solid #1E293B",borderTop:"3px solid #3B82F6",borderRadius:"50%"}} className="spin"/>
+      </div>
+    );
+  }
+
+  // ── Tab: Overview ─────────────────────────────────────────────────────────────
+  function TabOverview(){
+    const catExp={};
+    records.filter(r=>r.type==="expense").forEach(r=>{ catExp[r.cat]=(catExp[r.cat]||0)+Number(r.amount); });
+    const sorted=Object.entries(catExp).sort((a,b)=>b[1]-a[1]);
+    const maxAmt=sorted[0]?.[1]||1;
+    return (
+      <div style={C.section} className="fade-in">
+        {showBilling && billingAlerts.map(c=>(
+          <div key={c.id} style={C.billingAlert}>
+            <span style={{fontSize:"18px"}}>⚠️</span>
+            <div style={{flex:1}}>
+              <div style={{fontSize:"13px",fontWeight:"700",color:"#FCD34D"}}>帳單截止提醒</div>
+              <div style={{fontSize:"12px",color:"#D97706"}}>{c.name} (••{c.last4}) 還有 <b>{c.daysLeft} 天</b>，消費 ${fmt(cardStats.find(cs=>cs.id===c.id)?.spent||0)}</div>
+            </div>
+            <button onClick={()=>setShowBilling(false)} style={{background:"none",border:"none",color:"#92400E",cursor:"pointer",fontSize:"20px"}}>×</button>
+          </div>
+        ))}
+        <p style={C.secTitle}>成員總覽</p>
+        <div style={C.userRow}>
+          {userStats.map(u=>(
+            <div key={u.id} style={userCard(u)}>
+              <div style={{fontSize:"24px",marginBottom:"6px"}}>{u.avatar}</div>
+              <div style={{fontSize:"13px",fontWeight:"700",color:u.color,marginBottom:"8px"}}>{u.name}</div>
+              <div style={{fontSize:"11px",color:"#64748B"}}>收入</div>
+              <div style={{fontSize:"15px",fontWeight:"700",color:"#34D399"}}>${fmt(u.income)}</div>
+              <div style={{fontSize:"11px",color:"#64748B",marginTop:"6px"}}>支出</div>
+              <div style={{fontSize:"15px",fontWeight:"700",color:"#F87171"}}>${fmt(u.expense)}</div>
+              <div style={{fontSize:"11px",color:"#64748B",marginTop:"6px"}}>淨餘</div>
+              <div style={{fontSize:"15px",fontWeight:"700",color:(u.income-u.expense)>=0?"#34D399":"#F87171"}}>${fmt(u.income-u.expense)}</div>
+            </div>
+          ))}
+        </div>
+        <p style={C.secTitle}>支出分類</p>
+        {sorted.length===0 && <div style={{...C.emptyState,padding:"16px 0"}}>尚無支出紀錄</div>}
+        {sorted.map(([catId,amt])=>{
+          const cat=getCat(catId);
+          return (
+            <div key={catId} style={{marginBottom:"12px"}}>
+              <div style={{display:"flex",justifyContent:"space-between",fontSize:"13px",marginBottom:"4px"}}>
+                <span>{cat.icon} {cat.label}</span>
+                <span style={{color:cat.color,fontWeight:"700"}}>${fmt(amt)}</span>
+              </div>
+              <div style={C.progressBar}><div style={progFill((amt/maxAmt)*100,cat.color)}/></div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  // ── Tab: Records ──────────────────────────────────────────────────────────────
+  function TabRecords(){
+    let lastDate="";
+    return (
+      <div style={C.section} className="fade-in">
+        <div className="filter-row">
+          <span style={chip(filterUser==="all","#60A5FA")} onClick={()=>setFilterUser("all")}>全部</span>
+          {users.map(u=><span key={u.id} style={chip(filterUser===u.id,u.color)} onClick={()=>setFilterUser(u.id)}>{u.avatar} {u.name}</span>)}
+        </div>
+        <div className="filter-row" style={{marginTop:"-6px"}}>
+          <span style={chip(filterCat==="all","#94A3B8")} onClick={()=>setFilterCat("all")}>全部類別</span>
+          {CATEGORIES.map(c=><span key={c.id} style={chip(filterCat===c.id,c.color)} onClick={()=>setFilterCat(c.id)}>{c.icon}</span>)}
+        </div>
+        {filtered.length===0 && <div style={C.emptyState}>沒有符合的紀錄 🌚</div>}
+        {filtered.map(r=>{
+          const cat=getCat(r.cat), card=r.cardId?getCard(r.cardId):null, user=getUser(r.userId);
+          const showDate=r.date!==lastDate; lastDate=r.date;
+          return (
+            <div key={r.id}>
+              {showDate && <div style={C.dividerDate}>{r.date}</div>}
+              <div style={C.recordItem}>
+                <div style={recIcon(cat.color)}>{cat.icon}</div>
+                <div style={{flex:1}}>
+                  <div style={C.recDescText}>{r.desc}</div>
+                  <div style={C.recMeta}>
+                    <span style={badge(user.color)}>{user.avatar} {user.name}</span>
+                    {card && <span style={badge(card.color)}>💳 ••{card.last4}</span>}
+                    {r.invoiceCarrier && <span style={badge("#60A5FA")}>🧾 載具</span>}
+                  </div>
+                </div>
+                <span style={recAmt(r.type)}>{r.type==="income"?"+":"-"}${fmt(r.amount)}</span>
+                <div style={C.iconBtnRow}>
+                  <button style={iconBtn("#A78BFA")} onClick={()=>{setEditRec(r);setShowForm(true);}}>✏️</button>
+                  <button style={iconBtn("#F87171")} onClick={()=>deleteRecord(r.id)}>🗑️</button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  // ── Tab: Cards ────────────────────────────────────────────────────────────────
+  function TabCards(){
+    return (
+      <div style={C.section} className="fade-in">
+        <p style={C.secTitle}>信用卡管理</p>
+        {cardStats.map(c=>(
+          <div key={c.id} style={C.cardItem}>
+            <div style={{position:"absolute",top:0,left:0,right:0,height:"3px",background:c.color}}/>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+              <div>
+                <div style={{fontSize:"16px",fontWeight:"800",color:"#E2E8F0",marginBottom:"2px"}}>{c.name}</div>
+                <div style={{fontSize:"12px",color:"#475569",marginBottom:"14px"}}>•••• •••• •••• {c.last4}</div>
+              </div>
+              <div style={C.iconBtnRow}>
+                <button style={iconBtn("#A78BFA")} onClick={()=>{setEditCard(c);setShowCardForm(true);}}>✏️</button>
+                <button style={iconBtn("#F87171")} onClick={()=>deleteCard(c.id)}>🗑️</button>
+              </div>
+            </div>
+            <div style={C.cardStats}>
+              <div style={C.cardStatBox}>
+                <div style={C.cardStatLabel}>本月消費</div>
+                <div style={{fontSize:"14px",fontWeight:"700",color:"#F87171"}}>${fmt(c.spent)}</div>
+              </div>
+              <div style={C.cardStatBox}>
+                <div style={C.cardStatLabel}>回饋 {c.cashback}%</div>
+                <div style={{fontSize:"14px",fontWeight:"700",color:"#34D399"}}>+${fmt(Math.round(c.cashbackAmt))}</div>
+              </div>
+              <div style={C.cardStatBox}>
+                <div style={C.cardStatLabel}>點數×{c.points}</div>
+                <div style={{fontSize:"14px",fontWeight:"700",color:"#FBBF24"}}>{fmt(c.pointsEarned)}pt</div>
+              </div>
+            </div>
+            <div style={{fontSize:"11px",color:"#475569",marginTop:"10px"}}>📅 帳單截止日：每月 {c.billingDay} 日</div>
+            {c.carrier && <div style={{marginTop:"8px",fontSize:"11px",color:"#60A5FA"}}>🧾 {c.carrier}</div>}
+          </div>
+        ))}
+        <button style={C.addCardBtn} onClick={()=>{setEditCard(null);setShowCardForm(true);}}>＋ 新增信用卡</button>
+      </div>
+    );
+  }
+
+  // ── Tab: Settings ─────────────────────────────────────────────────────────────
+  function TabSettings(){
+    const [lu,setLu] = useState(users);
+    return (
+      <div style={C.section} className="fade-in">
+        <p style={C.secTitle}>成員設定</p>
+        {lu.map((u,i)=>(
+          <div key={u.id} style={{background:"#0F1623",borderRadius:"14px",padding:"16px",marginBottom:"10px",border:"1px solid #1E293B"}}>
+            <div style={{fontSize:"24px",marginBottom:"8px"}}>{u.avatar}</div>
+            <label style={C.label}>名稱</label>
+            <input style={C.input} value={u.name} onChange={e=>{ const nu=[...lu]; nu[i]={...nu[i],name:e.target.value}; setLu(nu); }}/>
+          </div>
+        ))}
+        <button style={C.submitBtn} onClick={async()=>{ await saveUsers(lu); alert("已儲存並同步！"); }}>儲存設定</button>
+        <div style={{marginTop:"24px"}}>
+          <p style={C.secTitle}>危險操作</p>
+          <button style={{...C.deleteBtn,color:"#F87171",borderColor:"#7F1D1D"}} onClick={async()=>{
+            if(!window.confirm("確定清除所有記帳紀錄？此操作會影響兩人")) return;
+            setSyncing(true);
+            for(const r of records) await window._db.deleteRecord(r.id);
+            setSyncing(false);
+          }}>🗑️ 清除所有紀錄</button>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Record Modal ──────────────────────────────────────────────────────────────
+  function RecordModal(){
+    const init=editRec||{desc:"",amount:"",cat:"food",date:todayStr(),type:"expense",userId:"A",cardId:null,invoiceCarrier:false};
+    const [f,setF]=useState(init);
+    const set=(k,v)=>setF(p=>({...p,[k]:v}));
+    return (
+      <div style={C.overlay} onClick={e=>e.target===e.currentTarget&&(setShowForm(false),setEditRec(null))}>
+        <div style={C.modal}>
+          <p style={C.modalTitle}>{editRec?"編輯紀錄":"新增紀錄"}</p>
+          <div style={C.typeToggle}>
+            <button style={typeBtn(f.type==="expense",false)} onClick={()=>set("type","expense")}>💸 支出</button>
+            <button style={typeBtn(f.type==="income",true)}  onClick={()=>set("type","income")}>💰 收入</button>
+          </div>
+          <label style={C.label}>誰的紀錄</label>
+          <div style={{...C.typeToggle,marginBottom:"14px"}}>
+            {users.map(u=>(
+              <button key={u.id} style={{padding:"10px",borderRadius:"10px",border:"none",cursor:"pointer",fontWeight:"700",fontSize:"14px",background:f.userId===u.id?u.color+"22":"#0F1623",color:f.userId===u.id?u.color:"#64748B",transition:"all .15s"}} onClick={()=>set("userId",u.id)}>
+                {u.avatar} {u.name}
+              </button>
+            ))}
+          </div>
+          <label style={C.label}>描述</label>
+          <input style={C.input} placeholder="例：午餐、計程車..." value={f.desc} onChange={e=>set("desc",e.target.value)}/>
+          <label style={C.label}>金額（元）</label>
+          <input style={C.input} type="number" placeholder="0" value={f.amount} onChange={e=>set("amount",Number(e.target.value))}/>
+          <label style={C.label}>日期</label>
+          <input style={C.input} type="date" value={f.date} onChange={e=>set("date",e.target.value)}/>
+          <label style={C.label}>類別</label>
+          <div style={C.catGrid}>
+            {CATEGORIES.map(c=>(
+              <button key={c.id} style={catBtn(f.cat===c.id,c.color)} onClick={()=>set("cat",c.id)}>
+                <div>{c.icon}</div><div>{c.label}</div>
+              </button>
+            ))}
+          </div>
+          {f.type==="expense" && <>
+            <label style={C.label}>信用卡付款</label>
+            <select style={{...C.input,cursor:"pointer"}} value={f.cardId||""} onChange={e=>set("cardId",e.target.value||null)}>
+              <option value="">現金 / 其他</option>
+              {cards.map(c=><option key={c.id} value={c.id}>{c.name} (••{c.last4})</option>)}
+            </select>
+            <div style={C.toggle}>
+              <div style={toggleSw(f.invoiceCarrier)} onClick={()=>set("invoiceCarrier",!f.invoiceCarrier)}>
+                <div style={toggleDt(f.invoiceCarrier)}/>
+              </div>
+              <span style={{fontSize:"13px",color:"#94A3B8"}}>🧾 使用載具（電子發票）</span>
+            </div>
+          </>}
+          <button style={C.submitBtn} onClick={()=>saveRecord(f)}>{editRec?"更新":"新增"}</button>
+          {editRec && <button style={C.deleteBtn} onClick={()=>{deleteRecord(editRec.id);setShowForm(false);setEditRec(null);}}>刪除此筆</button>}
+        </div>
+      </div>
+    );
+  }
+
+  // ── Card Modal ────────────────────────────────────────────────────────────────
+  function CardModal(){
+    const init=editCard||{id:null,name:"",last4:"",cashback:1.0,points:1,billingDay:25,carrier:"",color:"#1E40AF"};
+    const [f,setF]=useState(init);
+    const set=(k,v)=>setF(p=>({...p,[k]:v}));
+    return (
+      <div style={C.overlay} onClick={e=>e.target===e.currentTarget&&(setShowCardForm(false),setEditCard(null))}>
+        <div style={C.modal}>
+          <p style={C.modalTitle}>{editCard?"編輯信用卡":"新增信用卡"}</p>
+          <label style={C.label}>卡片名稱</label>
+          <input style={C.input} placeholder="例：國泰 CUBE" value={f.name} onChange={e=>set("name",e.target.value)}/>
+          <label style={C.label}>末四碼</label>
+          <input style={C.input} placeholder="1234" maxLength="4" value={f.last4} onChange={e=>set("last4",e.target.value)}/>
+          <label style={C.label}>現金回饋 (%)</label>
+          <input style={C.input} type="number" step="0.1" value={f.cashback} onChange={e=>set("cashback",Number(e.target.value))}/>
+          <label style={C.label}>點數倍率（每 $30 賺幾點）</label>
+          <input style={C.input} type="number" step="1" value={f.points} onChange={e=>set("points",Number(e.target.value))}/>
+          <label style={C.label}>帳單截止日（每月幾號）</label>
+          <input style={C.input} type="number" min="1" max="31" value={f.billingDay} onChange={e=>set("billingDay",Number(e.target.value))}/>
+          <label style={C.label}>綁定載具條碼（選填）</label>
+          <input style={C.input} placeholder="例：手機載具 /ABC-1234" value={f.carrier} onChange={e=>set("carrier",e.target.value)}/>
+          <label style={C.label}>卡片顏色</label>
+          <div style={C.colorRow}>
+            {CARD_COLORS.map(c=><div key={c} style={colorDot(c,f.color===c)} onClick={()=>set("color",c)}/>)}
+          </div>
+          <button style={C.submitBtn} onClick={()=>saveCard(f)}>{editCard?"更新":"新增"}</button>
+          {editCard && <button style={C.deleteBtn} onClick={()=>deleteCard(editCard.id)}>刪除此卡</button>}
+        </div>
+      </div>
+    );
+  }
+
+  const tabContent=[<TabOverview key="ov"/>,<TabRecords key="rec"/>,<TabCards key="c"/>,<TabSettings key="s"/>];
+
+  return (
+    <div style={C.app}>
+      {/* Header */}
+      <div style={C.header}>
+        <div style={C.headerTop}>
+          <div>
+            <div style={C.appSub}>Couple Finance</div>
+            <div style={C.appTitle}>家庭記帳 💑</div>
+          </div>
+          <div style={{display:"flex",alignItems:"center",gap:"8px"}}>
+            {/* Sync status */}
+            <div style={{display:"flex",alignItems:"center",gap:"5px",fontSize:"11px",color:online?"#34D399":"#F87171"}}>
+              <div style={{...C.syncDot,background:online?"#34D399":"#F87171"}} className={syncing?"pulse":""}/>
+              {syncing?"同步中…":online?"已同步":"離線"}
+            </div>
+            {users.map(u=>(
+              <div key={u.id} style={{width:"30px",height:"30px",borderRadius:"50%",background:u.color+"33",border:`2px solid ${u.color}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:"15px"}}>{u.avatar}</div>
+            ))}
+          </div>
+        </div>
+        <div style={C.balBlock}>
+          <div style={C.balLabel}>共同結餘</div>
+          <div style={{fontSize:"40px",fontWeight:"900",letterSpacing:"-2px",color:balance>=0?"#34D399":"#F87171"}}>{balance>=0?"+":""}${fmt(balance)}</div>
+        </div>
+        <div style={C.miniCards}>
+          <div style={miniCard("linear-gradient(135deg,#0D2818,#0A2010)")}>
+            <div style={C.miniLabel}>總收入</div>
+            <div style={{...C.miniAmt,color:"#34D399"}}>${fmt(totalIncome)}</div>
+          </div>
+          <div style={miniCard("linear-gradient(135deg,#2D0A0A,#1E0808)")}>
+            <div style={C.miniLabel}>總支出</div>
+            <div style={{...C.miniAmt,color:"#F87171"}}>${fmt(totalExpense)}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Tab Bar */}
+      <div style={C.tabBar}>
+        {TABS.map((t,i)=><button key={t} style={tabBtn(tab===i)} onClick={()=>setTab(i)}>{t}</button>)}
+      </div>
+
+      {tabContent[tab]}
+
+      {tab<=1 && <button style={C.fab} onClick={()=>{setEditRec(null);setShowForm(true);}}>+</button>}
+
+      <div style={C.bottomNav}>
+        {TABS.map((t,i)=>(
+          <button key={t} style={navBtn(tab===i)} onClick={()=>setTab(i)}>
+            <span style={{fontSize:"18px"}}>{NAV_ICONS[i]}</span>
+            <span>{t}</span>
+          </button>
+        ))}
+      </div>
+
+      {showForm     && <RecordModal/>}
+      {showCardForm && <CardModal/>}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
